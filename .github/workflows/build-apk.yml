@@ -1,0 +1,83 @@
+name: Build Kodi Fold6 All Sources Remote V4 Raised Seekbar APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Configure preinstalled Android SDK 35
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$SDK"
+          export ANDROID_SDK_ROOT="$SDK"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          if [[ -f "$SDK/platforms/android-35/android.jar" && -x "$SDK/build-tools/35.0.0/aapt2" ]]; then
+            echo "Android SDK 35 already installed"
+          else
+            MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            if [[ ! -x "$MANAGER" ]]; then
+              MANAGER=$(find "$SDK/cmdline-tools" -type f -name sdkmanager -print -quit)
+            fi
+            test -x "$MANAGER"
+            set +o pipefail
+            yes | "$MANAGER" --sdk_root="$SDK" --licenses
+            set -o pipefail
+            "$MANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          test -f "$SDK/platforms/android-35/android.jar"
+          test -x "$SDK/build-tools/35.0.0/aapt2"
+      - name: Unpack one-upload ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="Kodi-Fold6-AllSources-Remote-V4-RaisedSeekbar-OneUpload.zip"
+          test -f "$ZIP" || { echo "::error::Upload $ZIP into the repository root"; exit 1; }
+          unzip -tq "$ZIP"
+          mkdir -p "$RUNNER_TEMP/fold6"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/fold6"
+          SETTINGS=$(find "$RUNNER_TEMP/fold6" -type f -name settings.gradle -print -quit)
+          test -n "$SETTINGS"
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+      - name: Test original and phone geometry
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          mkdir -p "$RUNNER_TEMP/geometry-test"
+          javac -d "$RUNNER_TEMP/geometry-test" app/src/main/java/com/kodiwatch/remote/RoundPanelGeometry.java app/src/main/java/com/kodiwatch/remote/PhonePanelGeometry.java app/src/main/java/com/kodiwatch/remote/MediaKind.java tests/GeometryTest.java tests/PhoneGeometryTest.java tests/MediaKindTest.java
+          java -cp "$RUNNER_TEMP/geometry-test" com.kodiwatch.remote.GeometryTest
+          java -cp "$RUNNER_TEMP/geometry-test" com.kodiwatch.remote.PhoneGeometryTest
+          java -cp "$RUNNER_TEMP/geometry-test" com.kodiwatch.remote.MediaKindTest
+      - name: Build Android phone APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p "$PROJECT_DIR" --no-daemon :app:assembleDebug --stacktrace
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" "$GITHUB_WORKSPACE/kodi-fold6-debug.apk"
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kodi-Fold6-AllSources-Remote-V4-RaisedSeekbar-APK
+          path: kodi-fold6-debug.apk
+          if-no-files-found: error
