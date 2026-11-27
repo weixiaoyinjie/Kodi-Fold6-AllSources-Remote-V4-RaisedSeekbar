@@ -54,9 +54,9 @@ jobs:
           ZIP="Kodi-Fold6-AllSources-Remote-V4-RaisedSeekbar-OneUpload.zip"
           test -f "$ZIP" || { echo "::error::Upload $ZIP into the repository root"; exit 1; }
           unzip -tq "$ZIP"
-          mkdir -p "$RUNNER_TEMP/fold6"
-          unzip -q "$ZIP" -d "$RUNNER_TEMP/fold6"
-          SETTINGS=$(find "$RUNNER_TEMP/fold6" -type f -name settings.gradle -print -quit)
+          EXTRACT_DIR=$(mktemp -d "$RUNNER_TEMP/fold6.XXXXXX")
+          unzip -oq "$ZIP" -d "$EXTRACT_DIR"
+          SETTINGS=$(find "$EXTRACT_DIR" -type f -name settings.gradle -print -quit)
           test -n "$SETTINGS"
           echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
       - name: Test original and phone geometry
